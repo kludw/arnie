@@ -30,6 +30,36 @@ For the 0.24.0 transition the candidate uses uppercase local names. The 0.23.15 
 
 The harness warms up once and alternates execution order over nine timed samples. A time increase must exceed all three thresholds to trigger a review warning: 15% of baseline, 1 ms, and four times the sum of both MADs. These thresholds are initial engineering choices. Investigate the raw data on an idle machine, repeating the paired benchmark three times before accepting a regression. Timing warnings are advisory on the Mac. An unexpected result, process failure, timeout, unstable C output or missing report blocks publication. Nine samples do not support a tail-latency claim.
 
+## 0.99.29 Configurable HTTP body limits
+
+At c10fa1d both tagged v0.99.28 drivers rejected ioHttpTestLimited at 7:24 with E004. Their original recorder accepted the two-byte control response. With the implementation at 8c77e4c, run `sh tests/milestones/0.99.29.sh "$PWD/build/arnie"`, check formatting and output for examples/network/body_limits.arn and run the Python 3 tests http_limits.py, http_requests.py, http_server.py, handler.py and listener.py under tests/ with build/arnie. Repeat with build/bootstrap. These checks took 10.55 s together. The new probe sends binary bodies in writes of at most 4,093 bytes, verifies exact wire replies and checks callback order and completion counts.
+
+Run `python3 tests/http_limits.py build/arnie --measure` and repeat with build/bootstrap. At 86b8bf2 these runs took 3.68 s together. Both drivers gave the following child peak RSS in bytes for one slot, measured by wait4 on each generated server compiled at -O2.
+
+| Request limit | Response limit | Peak RSS |
+|---:|---:|---:|
+| 0 | 0 | 1,490,944 |
+| 65,537 | 65,536 | 1,654,784 |
+| 1,048,576 | 1 | 3,637,248 |
+| 1,048,576 | 1,048,576 | 3,637,248 |
+
+The handler copies the whole request even when it returns only one byte. For a separate load check, use the probe’s echo handler with 32 slots, 32 accepts, a 20-second deadline and both limits at 1 MiB. Open 32 clients, each posting 1 MiB of its own repeated index byte to its numbered path. Hold back the last byte on every connection. Complete clients in reverse order and check every reply and the handler trace. Both runs together took 0.51 s including compilation. All requests completed. The mixed and bootstrap servers peaked at 37,748,736 and 36,667,392 bytes respectively. RSS includes startup and callback allocations. These samples do not bound arbitrary handlers.
+
+For a recorder check, compile each driver’s emitted examples/network/handler.arn with main renamed, -O2, ASan, UBSan and ARNIE_ARC_STATS. Supply a callback adding 8,064 bytes of fields and returning 1 MiB of repeating byte values 0–255. With a zero request limit, check the complete GET payload at the exact response limit, then Argument one byte below it for GET and HEAD. Reject a request limit of INT64_MAX and a response limit of INT64_MIN before dispatch. At 8c77e4c both runs took 0.43 s together including compilation. Each reported ten ARC allocations and zero live bytes.
+
+On Darwin arm64 with Apple Clang 21, extract `git archive v0.99.28` under build/base and run `make verify` there (332.64 s). At 86b8bf2, `make sanitize` passed in 348.96 s, the following `make verify` in 294.16 s and `python3 tools/release.py --gate` in 6.04 s. Both candidate suites matched 275 programs and 19 rejections across profiles, one program more than the tag. All three suites passed 77 unit tests and produced the same three warnings about redefining memcpy in probe.c. These are single time.monotonic measurements under `caffeinate -i` on a shared machine.
+
+At 86b8bf2, `make bench BASELINE="$PWD/build/base/build/arnie"` took 2.13 s. Nine alternating pairs in build/performance.json gave these medians and median absolute deviations in milliseconds.
+
+| Workload | 0.99.28 | 0.99.29 |
+|---|---:|---:|
+| Check 4,000 bindings | 3.9760 ± 0.0231 | 4.0165 ± 0.0375 |
+| Format 4,000 bindings | 10.9848 ± 0.2802 | 10.8683 ± 0.3808 |
+| Native build | 35.9588 ± 0.4376 | 35.4796 ± 0.4958 |
+| Run recurrence | 9.9977 ± 0.2031 | 10.1002 ± 0.0307 |
+
+Both outputs validated. Compiler size rose from 1,910,408 to 1,910,488 bytes. Each emitted 10,019 C bytes and 33,432 native bytes. The last check doubling ratios were 1.378 and 1.352. No timing warnings appeared. These workloads omit HTTP and cannot measure server throughput.
+
 ## 0.99.28 HTTP error responses
 
 Both v0.99.27 drivers closed a request missing Host without a response, then sent the exact 200 for the next request and counted one. At 4f565c3 the regression recorded that failure. Run `sh tests/milestones/0.99.28.sh "$PWD/build/arnie"` and the Python 3 tests http_requests.py, http_server.py, handler.py and listener.py under tests/ with build/arnie. Check formatting and output for examples/network/http_errors.arn. Repeat with build/bootstrap. These took 8.85 s together with the implementation in 2d0f979. Tests cover exact automatic replies, malformed header bytes, long decimal lengths, an early disconnect, the 65,536-byte body boundary, discarded private fields, recorder errors and subsequent successful requests.
