@@ -260,11 +260,18 @@ static IoHandle ioHttpServe(int64_t id, int64_t capacity, int64_t limit, int64_t
     for (int i=0; i<capacity; i++) slots[i].fd = -1;
     IoHandle result = {0};
     int active = 0, stop = 0;
-    int64_t budget = ms*1000000;
+    int retries = 0, waitForClose = 0;
+    int64_t budget = ms*1000000, idle = tcpNow()+budget, retryAt = 0;
     while (!stop || active) {
         struct pollfd fds[33];
-        fds[0] = (struct pollfd){!stop && active < capacity ? listener : -1,POLLIN,0};
-        int64_t now = tcpNow(), end = now+budget;
+        int64_t now = tcpNow(), end = active ? now+budget : idle;
+        if (!active && now >= idle) { result.r1 = ioTimeoutError; break; }
+        int listenReady = !stop && active < capacity && !waitForClose;
+        if (listenReady && now < retryAt) {
+            listenReady = 0;
+            if (retryAt < end) end = retryAt;
+        }
+        fds[0] = (struct pollfd){listenReady ? listener : -1,POLLIN,0};
         for (int i=0; i<capacity; i++) {
             Exchange *r = slots+i;
             fds[i+1] = (struct pollfd){r->fd,r->responding ? POLLOUT : POLLIN,0};
@@ -275,7 +282,6 @@ static IoHandle ioHttpServe(int64_t id, int64_t capacity, int64_t limit, int64_t
             result.r1 = ioReadError;
             break;
         }
-        if (!active && !fds[0].revents) { result.r1 = ioTimeoutError; break; }
         for (int i=0; i<capacity; i++) {
             Exchange *r = slots+i;
             if (r->fd < 0 || (!fds[i+1].revents && tcpNow() < r->end)) continue;
@@ -288,18 +294,27 @@ static IoHandle ioHttpServe(int64_t id, int64_t capacity, int64_t limit, int64_t
                 if (status > 0) ++result.r0;
                 close(r->fd);
                 r->fd = -1;
-                --active;
+                waitForClose = 0;
+                if (!--active) idle = tcpNow()+budget;
             }
         }
         if (!stop && fds[0].revents) {
             int fd = accept(listener,NULL,NULL);
-            if (fd < 0 && tcpRetry()) continue;
+            if (fd < 0 && retries < 3 && (tcpRetry() || errno == ECONNABORTED ||
+                errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM)) {
+                // A pending response can release a descriptor. Keep polling its slot.
+                waitForClose = active && (errno == EMFILE || errno == ENFILE);
+                retryAt = tcpNow()+(10000000LL << retries);
+                ++retries;
+                continue;
+            }
             if (!tcpPrepare(fd) || ioSerial == INT64_MAX) {
                 if (fd >= 0) close(fd);
                 result.r1 = ioOpenError;
                 stop = 1;
                 continue;
             }
+            retries = 0;
             int i = 0;
             while (slots[i].fd >= 0) ++i;
             slots[i] = (Exchange){.fd=fd,.id=ioNewId(),.end=tcpNow()+budget};

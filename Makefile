@@ -120,6 +120,13 @@ test: build/arnie build/independent
 test-middle test-history: export MAKEFLAGS := $(filter-out -j% --jobserver%,$(MAKEFLAGS))
 
 test-recent:
+	sh tests/milestones/0.99.27.sh "$(CURDIR)/build/arnie"
+	sh tests/milestones/0.99.27.sh "$(CURDIR)/build/bootstrap"
+	python3 tests/listener.py build/arnie
+	python3 tests/listener.py build/bootstrap
+	build/arnie fmt examples/network/listener.arn --check
+	build/arnie run examples/network/listener.arn | cmp - tests/output/listener.txt
+	build/bootstrap run examples/network/listener.arn | cmp - tests/output/listener.txt
 	sh tests/milestones/0.99.26.sh "$(CURDIR)/build/arnie"
 	sh tests/milestones/0.99.26.sh "$(CURDIR)/build/bootstrap"
 	build/arnie fmt examples/network/header_values.arn --check
