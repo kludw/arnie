@@ -6,6 +6,12 @@ section: RELEASES
 
 [Download source releases](https://github.com/kludw/arnie/releases). Arnie is experimental. Minor releases may change syntax before 1.0. Before 1.0, patch releases may include fixes and compatible follow-up features.
 
+## 0.99.28 · HTTP error responses
+
+[Check a rejected upload](./guide.html#check-an-automatic-http-error) on the native mixed compiler and bootstrap. This changes observable wire behavior under the native compatibility proposal. Where the server previously closed silently, it can now send an empty 400 for malformed requests, 413 for a declared body over 65,536 bytes or 500 for a missing or oversized handler result. Automatic replies use the original deadline and do not increase the response count. They discard staged headers. Recorder errors, syntax, CLI, independent builds and public IR are unchanged.
+
+Run `make`, `sh tests/milestones/0.99.28.sh "$PWD/build/arnie"`, `python3 tests/http_requests.py build/arnie`, `python3 tests/handler.py build/arnie` and `build/arnie run examples/network/http_errors.arn`. Repeat with build/bootstrap. See the [measurements](./performance.html#09928-http-error-responses).
+
 ## 0.99.27 · Listener error recovery
 
 [Reuse an HTTP listener](./guide.html#reuse-an-http-listener) on the mixed compiler and bootstrap. This changes observable error behavior under the native compatibility proposal. Transient accept errors that previously ended serving with Open can now recover. Interrupts and repeated would-block results now share the same bound. The fourth consecutive failure yields Open. The server delays retries by 10, 20 and 40 milliseconds, respects idle Timeout and waits for an active socket to close under descriptor pressure. Syntax, CLI forms, raw TCP, independent builds and public IR are unchanged.

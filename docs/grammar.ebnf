@@ -379,6 +379,7 @@ DEDENT      = ? pop one indentation level ? ;
    calls. ioClose cancels an unfinished response without new syntax. *)
 
 (* ioHttpTest takes bytes, bool and the server callbackArgument in a guarded two-result call. *)
+(* Automatic HTTP error responses change wire behavior only. *)
 (* Listener retries are internal to ioHttpServe and add no source arguments. *)
 (* ioHttpServe, ioHttpStop, ioHttpUnavailable, ioHttpCancelled, ioHttpMethod,
    ioHttpBody, ioHttpHeader, ioHttpHeaderValues, ioHttpStatus and ioHttpAddHeader use direct

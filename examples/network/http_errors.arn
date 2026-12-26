@@ -1,0 +1,41 @@
+DO IT LEARN IT WELL REPLY(PATH: string, _: int) bytes
+    TALK TO THE HAND PATH
+    TAKE IT BACK bytes.encode("ok")
+
+DO IT LEARN IT WELL MATCH_REPLY(CLIENT: int, LEFT: bytes) bool
+    STAY HERE DATA, READ = ioTcpRead(CLIENT, 128, 2000)
+    WHAT IF THIS IS A DREAM READ != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    STAY HERE N = bytes.length(DATA)
+    WHAT IF THIS IS A DREAM N == 0
+        TAKE IT BACK bytes.length(LEFT) == 0
+    WHAT IF THIS IS A DREAM N > bytes.length(LEFT) || DATA != bytes.slice(LEFT, 0, N)
+        TAKE IT BACK NEGATIVE
+    TAKE IT BACK MATCH_REPLY(CLIENT, bytes.slice(LEFT, N, bytes.length(LEFT)))
+
+DO IT LEARN IT WELL SERVE() bool
+    STAY HERE SERVER, OPEN = ioTcpListen(0)
+    WHAT IF THIS IS A DREAM OPEN != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    STAY HERE PORT, QUERY = ioTcpPort(SERVER)
+    WHAT IF THIS IS A DREAM QUERY != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    STAY HERE CLIENT, CONNECT = ioTcpConnect(PORT, 2000)
+    WHAT IF THIS IS A DREAM CONNECT != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    STAY HERE REQUEST = bytes.encode("POST /upload HTTP/1.1\r\nHost: a\r\nContent-Length: 65537\r\n\r\n")
+    STAY HERE SENT, WRITE = ioTcpWrite(CLIENT, REQUEST, 2000)
+    WHAT IF THIS IS A DREAM WRITE != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    WHAT IF THIS IS A DREAM SENT != bytes.length(REQUEST)
+        TAKE IT BACK NEGATIVE
+    STAY HERE N, ERR = ioHttpServe(SERVER, 1, 1, 2000, REPLY)
+    WHAT IF THIS IS A DREAM ERR != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    STAY HERE EXPECTED = bytes.encode("HTTP/1.1 413 Content Too Large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+    STAY HERE OK = N == 0 && MATCH_REPLY(CLIENT, EXPECTED)
+    STAY HERE CLOSED = ioClose(CLIENT)
+    TAKE IT BACK ioClose(SERVER) == NO CHANCE && CLOSED == NO CHANCE && OK
+
+IT'S SHOWTIME
+    TALK TO THE HAND SERVE()
