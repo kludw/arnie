@@ -459,7 +459,7 @@ static unsigned timed_name(const char *p) {
     static const char *names[] = {"HttpGet","HttpRead","HttpLocation","HttpServe","HttpStop","HttpCancelled","HttpUnavailable","HttpsGet",
                                   "SqlPool","SqlRequest","SqlCheckout","RunTimed",
                                   "HttpMethod","HttpHeader","HttpBody","HttpStatus","HttpAddHeader","HttpsRequest","HttpTest","RunTimedInput",
-                                  "HttpHeaderValues"};
+                                  "HttpHeaderValues","HttpTestLimited","HttpServeLimited"};
     for (unsigned i=0; i<sizeof names/sizeof *names; i++) {
         size_t n = strlen(names[i]);
         if (!strncmp(p,names[i],n) && p[n+strspn(p+n," ")] == '(') return 1u<<i;
@@ -567,7 +567,7 @@ static void collect_records(void) {
             calls &= ~capture;
             if (calls) host = has_streams = true;
             const unsigned header_values = 1u << 20;
-            const unsigned server = 120u | (31u << 12) | (1u << 18) | header_values;
+            const unsigned server = 120u | (31u << 12) | (1u << 18) | header_values | (3u << 21);
             if (calls & header_values) has_header_values = has_lists = true;
             if (calls & (7u | server | 128u)) has_tcp = true;
             if (calls & (7u << 8)) has_pool = true;

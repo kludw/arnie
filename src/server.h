@@ -8,7 +8,8 @@ typedef struct {
     size_t headers, length, extra;
     char *target, *fields;
     char response[8064];
-    char data[8192+65536];
+    size_t requestLimit, responseLimit;
+    char *data;
 } Exchange;
 
 static Exchange *currentRequest;
@@ -157,7 +158,7 @@ static int serverParse(Exchange *r) {
             for (; *value; value++) {
                 if (*value < '0' || *value > '9') return 0;
                 // Keep checking syntax after crossing the limit without overflowing.
-                if (r->length <= 65536) r->length = r->length*10+(size_t)(*value-'0');
+                if (r->length <= r->requestLimit) r->length = r->length*10+(size_t)(*value-'0');
             }
         }
         line = end+2;
@@ -168,7 +169,7 @@ static int serverParse(Exchange *r) {
 // Only a live socket can queue an automatic reply. Never copy staged handler fields.
 static int serverError(Exchange *r, const char *status) {
     if (r->fd < 0 || tcpNow() >= r->end) return -1;
-    r->used = (size_t)snprintf(r->data,sizeof r->data,
+    r->used = (size_t)snprintf(r->data,128,
         "HTTP/1.1 %s\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",status);
     r->responding = r->automatic = 1;
     return 0;
@@ -189,7 +190,7 @@ static int serverDispatch(Exchange *r, size_t start, HttpHandler handler) {
         }
         if (!r->headers) return r->used >= 8192 ? serverError(r,"400 Bad Request") : 0;
     }
-    if (r->length > 65536) return serverError(r,"413 Content Too Large");
+    if (r->length > r->requestLimit) return serverError(r,"413 Content Too Large");
     if (r->used > r->headers+r->length) return serverError(r,"400 Bad Request");
     if (r->used < r->headers+r->length) return 0;
     int head = !strcmp(r->data,"HEAD");
@@ -199,7 +200,7 @@ static int serverDispatch(Exchange *r, size_t start, HttpHandler handler) {
     String *body = httpHandle(handler,path,r->id);
     currentRequest = NULL;
     arc(path,0);
-    if (!body || body->length > 65536) {
+    if (!body || body->length > r->responseLimit) {
         if (body) arc(body,0);
         return serverError(r,"500 Internal Server Error");
     }
@@ -226,13 +227,23 @@ static int serverDispatch(Exchange *r, size_t start, HttpHandler handler) {
     return 0;
 }
 
-static IoResult ioHttpTest(String *request, int cancelled, HttpHandler handler) {
-    if (currentRequest || request->length > sizeof(((Exchange *)0)->data))
+// One buffer per slot, reused for the response. Zero denotes invalid limits.
+static size_t serverBuffer(int64_t input, int64_t output) {
+    if (input < 0 || output < 0 || input > 1048576 || output > 1048576) return 0;
+    return 8192+(size_t)(input > output ? input : output);
+}
+
+static IoResult ioHttpTestLimited(String *request, int cancelled, int64_t input, int64_t output, HttpHandler handler) {
+    size_t buffer = serverBuffer(input,output);
+    if (currentRequest || !buffer || request->length > 8192+(size_t)input)
         return (IoResult){&ioEmpty,ioArgumentError};
     if (ioSerial == INT64_MAX) return (IoResult){&ioEmpty,ioOpenError};
-    Exchange *r = calloc(1,sizeof *r);
+    Exchange *r = calloc(1,sizeof *r+buffer);
     if (!r) return (IoResult){&ioEmpty,ioOpenError};
     r->fd = -1;
+    r->data = (char *)(r+1);
+    r->requestLimit = (size_t)input;
+    r->responseLimit = (size_t)output;
     r->cancelled = cancelled;
     r->id = ioNewId();
     r->used = request->length;
@@ -242,6 +253,10 @@ static IoResult ioHttpTest(String *request, int cancelled, HttpHandler handler) 
                                      (IoResult){&ioEmpty,ioArgumentError};
     free(r);
     return result;
+}
+
+static IoResult ioHttpTest(String *request, int cancelled, HttpHandler handler) {
+    return ioHttpTestLimited(request,cancelled,65536,65536,handler);
 }
 
 // 0 keeps the slot, 1 completes it, -1 cancels this exchange only.
@@ -261,12 +276,15 @@ static int serverStep(Exchange *r, HttpHandler handler) {
     return serverDispatch(r,start,handler);
 }
 
-static IoHandle ioHttpServe(int64_t id, int64_t capacity, int64_t limit, int64_t ms, HttpHandler handler) {
+static IoHandle ioHttpServeLimited(int64_t id, int64_t capacity, int64_t limit, int64_t ms,
+                                   int64_t input, int64_t output, HttpHandler handler) {
+    size_t buffer = serverBuffer(input,output);
     int listener = tcpFd(id,1);
-    if (listener < 0 || currentRequest || capacity < 1 || capacity > 32 ||
+    if (!buffer || listener < 0 || currentRequest || capacity < 1 || capacity > 32 ||
         limit < 1 || ms < 1 || ms > INT32_MAX) return (IoHandle){0,ioArgumentError};
-    Exchange *slots = calloc((size_t)capacity,sizeof *slots);
+    Exchange *slots = calloc((size_t)capacity,sizeof *slots+buffer);
     if (!slots) return (IoHandle){0,ioOpenError};
+    char *data = (char *)(slots+capacity);
     Stream *owner = *ioFind(id);
     owner->borrowed = 1;
     owner->listener = 2; // suppress concurrent raw accepts in a handler
@@ -330,7 +348,8 @@ static IoHandle ioHttpServe(int64_t id, int64_t capacity, int64_t limit, int64_t
             retries = 0;
             int i = 0;
             while (slots[i].fd >= 0) ++i;
-            slots[i] = (Exchange){.fd=fd,.id=ioNewId(),.end=tcpNow()+budget};
+            slots[i] = (Exchange){.fd=fd,.id=ioNewId(),.end=tcpNow()+budget,
+                .data=data+i*buffer,.requestLimit=(size_t)input,.responseLimit=(size_t)output};
             ++active;
             if (!--limit) stop = 1;
         }
@@ -343,4 +362,8 @@ finish:
     owner->borrowed = 0;
     free(slots);
     return result;
+}
+
+static IoHandle ioHttpServe(int64_t id, int64_t capacity, int64_t limit, int64_t ms, HttpHandler handler) {
+    return ioHttpServeLimited(id,capacity,limit,ms,65536,65536,handler);
 }
