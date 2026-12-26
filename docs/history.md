@@ -6,6 +6,12 @@ section: RELEASES
 
 [Download source releases](https://github.com/kludw/arnie/releases). Arnie is experimental. Minor releases may change syntax before 1.0. Before 1.0, patch releases may include fixes and compatible follow-up features.
 
+## 0.99.29 · Configurable HTTP body limits
+
+[Set separate HTTP body limits](./guide.html#set-http-body-limits) on the native mixed compiler and bootstrap. ioHttpServeLimited and ioHttpTestLimited accept 0 through 1,048,576 bytes in either direction. The existing calls keep their 65,536-byte defaults. Invalid limits yield Argument. The server still buffers a complete request before dispatch. There are no incompatible changes to the proposed native contracts, CLI, independent builds or public IR.
+
+Run `make`, `sh tests/milestones/0.99.29.sh "$PWD/build/arnie"`, `python3 tests/http_limits.py build/arnie` and `build/arnie run examples/network/body_limits.arn`. Repeat with build/bootstrap. See the [measurements](./performance.html#09929-configurable-http-body-limits).
+
 ## 0.99.28 · HTTP error responses
 
 [Check a rejected upload](./guide.html#check-an-automatic-http-error) on the native mixed compiler and bootstrap. This changes observable wire behavior under the native compatibility proposal. Where the server previously closed silently, it can now send an empty 400 for malformed requests, 413 for a declared body over 65,536 bytes or 500 for a missing or oversized handler result. Automatic replies use the original deadline and do not increase the response count. They discard staged headers. Recorder errors, syntax, CLI, independent builds and public IR are unchanged.

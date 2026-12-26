@@ -177,7 +177,7 @@ Run `build/arnie run examples/functions/multiline.arn` to print 70. Preview the 
 
 ## Rehearse an upgrade and rollback
 
-On Apple silicon running macOS 15 or newer, try the 0.99.28 compiler with this smoke test from examples/distribution/recovery.arn.
+On Apple silicon running macOS 15 or newer, try the 0.99.29 compiler with this smoke test from examples/distribution/recovery.arn.
 
 ```text
 IT'S SHOWTIME
@@ -190,12 +190,12 @@ From the trusted candidate checkout, use a fresh directory for the previous tag.
 make
 build/arnie run examples/distribution/recovery.arn
 previous=$(mktemp -d)
-git archive v0.99.27 | tar -xf - -C "$previous"
+git archive v0.99.28 | tar -xf - -C "$previous"
 python3 tests/recovery.py "$previous"
 python3 tests/candidate.py "$previous/build/arnie" build/arnie
 ```
 
-Expect `Ready`, two passing package rows and nine passing project rows. The package test checks the tar.gz and ZIP checksums and uses a private temporary home for each format. It installs and removes 0.99.28, installs 0.99.27 and checks that an install over the occupied name fails. It then removes 0.99.27, installs 0.99.28, checks that the compiler refuses to overwrite itself and restores 0.99.27. Every installed version builds and runs the same program. The project checks also need loopback sockets. Delete the disposable previous source tree when finished.
+Expect `Ready`, two passing package rows and nine passing project rows. The package test checks the tar.gz and ZIP checksums and uses a private temporary home for each format. It installs and removes 0.99.29, installs 0.99.28 and checks that an install over the occupied name fails. It then removes 0.99.28, installs 0.99.29, checks that the compiler refuses to overwrite itself and restores 0.99.28. Every installed version builds and runs the same program. The project checks also need loopback sockets. Delete the disposable previous source tree when finished.
 
 For an actual [native installation](#install-a-native-package), keep both extracted packages and the original private bin directory. Stop builds first. Run the old manager's `remove` before the new manager's `install`. For rollback, remove the new link with its manager and reinstall with the old manager. If installation failed and the bin entry is absent, reinstall the old package directly. If a receipt check fails, stop and inspect the paths. Verify `arnie --version` and run the smoke test after each switch. This procedure only switches the compiler. Back up project files and data separately.
 
@@ -248,16 +248,16 @@ The program prints 14. A compiler that evaluates strictly left to right would pr
 
 ## Verify a release rebuild
 
-Use the **Source code (tar.gz)** for the exact tag and the matching provenance JSON from the same [release](https://github.com/kamilludw/arnie/releases/tag/v0.99.28). Check that you trust the source and report before running any command. The build executes the supplied Makefile, generators and compilers. A matching report alone cannot establish who produced them.
+Use the **Source code (tar.gz)** for the exact tag and the matching provenance JSON from the same [release](https://github.com/kamilludw/arnie/releases/tag/v0.99.29). Check that you trust the source and report before running any command. The build executes the supplied Makefile, generators and compilers. A matching report alone cannot establish who produced them.
 
-Save the archive as arnie-0.99.28.tar.gz alongside provenance-0.99.28.json in a fresh directory. Use the same Apple Clang, SDK and target as the publisher on macOS ARM64.
+Save the archive as arnie-0.99.29.tar.gz alongside provenance-0.99.29.json in a fresh directory. Use the same Apple Clang, SDK and target as the publisher on macOS ARM64.
 
 ```sh
 mkdir source
-tar -xzf arnie-0.99.28.tar.gz --strip-components=1 -C source
+tar -xzf arnie-0.99.29.tar.gz --strip-components=1 -C source
 cd source
 make
-build/arnie provenance . --verify ../provenance-0.99.28.json
+build/arnie provenance . --verify ../provenance-0.99.29.json
 ```
 
 Success is silent. The command builds again in a fresh directory and checks the exact bytes of both compilers and the generated scanner and driver C. An input mismatch can indicate a different release. An artifact mismatch can also reflect a different linker or SDK. Recompression and the extracted directory name do not matter.
@@ -265,8 +265,8 @@ Success is silent. The command builds again in a fresh directory and checks the 
 To **generate** the release attachment, use the same extraction and make steps in a new directory. Run these commands from source before attaching the JSON separately to the matching release. Keep the original downloaded report separate when reproducing a published build.
 
 ```sh
-build/arnie provenance . > ../provenance-0.99.28.json
-build/arnie provenance . --verify ../provenance-0.99.28.json
+build/arnie provenance . > ../provenance-0.99.29.json
+build/arnie provenance . --verify ../provenance-0.99.29.json
 ```
 
 With 0.97.0 or later, try this from the source root to distinguish malformed input from a mismatch.
@@ -278,7 +278,7 @@ build/arnie provenance . --verify build/invalid-report.json
 
 The verifier rejects the invalid number with status 2 before rebuilding. Replacing `NaN` with `2` gives a valid JSON object with a mismatched schema and status 1.
 
-For a quick syntax check, run `build/arnie run examples/distribution/release_report.arn -- "$(cat ../provenance-0.99.28.json)"`. This example prints AFFIRMATIVE for any valid JSON value. Use `provenance . --verify` to compare the rebuild.
+For a quick syntax check, run `build/arnie run examples/distribution/release_report.arn -- "$(cat ../provenance-0.99.29.json)"`. This example prints AFFIRMATIVE for any valid JSON value. Use `provenance . --verify` to compare the rebuild.
 
 ```text
 IT'S SHOWTIME
@@ -2844,7 +2844,7 @@ Ordered form fields require the mixed compiler or bootstrap. The codec accepts U
 
 URL references use ASCII. Encode non-ASCII query keys and values individually. The parser checks component structure only. Applications must validate acceptable schemes, hosts and port ranges separately.
 
-Loopback servers accept GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. Allow up to 32 concurrent exchanges, 8,192 request header bytes and 65,536 bytes each for request and response bodies. Handlers run one at a time and must return promptly. Check [server limits](./spec.html#serving-loopback-http) before choosing a budget.
+Loopback servers accept GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. Allow up to 32 concurrent exchanges, 8,192 request header bytes and by default 65,536 bytes each for request and response bodies. You can [set HTTP body limits](#set-http-body-limits) independently. Handlers run one at a time and must return promptly. Check [server limits](./spec.html#serving-loopback-http) before choosing a budget.
 
 The HTTP client supports loopback HTTP/1.1 GET only. Keep the target within 4,096 bytes and response headers within 8,192 bytes. Simple chunked responses are supported without extensions or trailers. A deadline covers the whole exchange after connecting. Cancellation takes effect between calls.
 
@@ -4194,6 +4194,33 @@ IT'S SHOWTIME
 
 The server allows two active connections, ten accepts and 2,000 milliseconds per exchange. A stop request lets accepted work finish within its original deadline. A queued connection still waiting for accept is outside that guarantee. For longer computations call `ioHttpCancelled(ID)` between units of work. Check its error before using the result and return promptly on a value of one.
 
+## Set HTTP body limits
+
+Run `build/arnie run examples/network/body_limits.arn`. The first call allows three bytes in and two bytes out. The second permits only two bytes in, so the recorder rejects the upload before calling REPLY. Expect `/upload received 3 bytes` once and `AFFIRMATIVE` twice.
+
+```text
+DO IT LEARN IT WELL REPLY(PATH: string, ID: int) bytes
+    STAY HERE BODY, READ = ioHttpBody(ID)
+    WHAT IF THIS IS A DREAM READ != NO CHANCE
+        TAKE IT BACK bytes.encode("")
+    TALK TO THE HAND "{PATH} received {bytes.length(BODY)} bytes"
+    TAKE IT BACK bytes.encode("ok")
+
+IT'S SHOWTIME
+    STAY HERE REQUEST = bytes.encode("POST /upload HTTP/1.1\r\nHost: test\r\nContent-Length: 3\r\n\r\nabc")
+    STAY HERE RESPONSE, ERR = ioHttpTestLimited(REQUEST, NEGATIVE, 3, 2, REPLY)
+    WHAT IF THIS IS A DREAM ERR == NO CHANCE
+        STAY HERE EXPECTED = bytes.encode("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok")
+        TALK TO THE HAND RESPONSE == EXPECTED
+    STAY HERE _, SMALL = ioHttpTestLimited(REQUEST, NEGATIVE, 2, 2, REPLY)
+    WHAT IF THIS IS A DREAM SMALL != NO CHANCE
+        TALK TO THE HAND SMALL == IoError.Argument
+```
+
+For a live listener, use `ioHttpServeLimited(SERVER, 2, 10, 2000, 3, 2, REPLY)` with the same handler. The two byte limits go immediately before REPLY. Each must be an integer from 0 through 1,048,576. Zero allows only an empty body. Invalid limits return Argument. Excess input can receive 413 and excess handler output can receive 500. The recorder returns Argument for either.
+
+The server buffers the whole request before calling REPLY, even if bytes arrive in small pieces. Each slot reserves space for the larger limit plus roughly 16 KiB for headers and state. Budget separately for copies held by your handler. The original `ioHttpServe` and `ioHttpTest` use 65,536 bytes in both directions.
+
 ## Check an automatic HTTP error
 
 Run `build/arnie run examples/network/http_errors.arn`. Expect AFFIRMATIVE. The client declares 65,537 bytes and sends only the headers. The server can reject the upload immediately. Check that the handler never prints the path, the count stays zero and the client sees the exact 413 reply followed by EOF. Each read can return just part of the reply.
@@ -4340,7 +4367,7 @@ IT'S SHOWTIME
     TALK TO THE HAND SERVE()
 ```
 
-The server dispatches only complete requests. It handles one request per connection and buffers up to 65,536 binary bytes. HEAD sends only the headers, including the length the handler would have sent. Use the ID only during the callback. See [server limits](./spec.html#serving-loopback-http).
+The server dispatches only complete requests. It handles one request per connection and buffers up to 65,536 binary bytes by default. HEAD sends only the headers, including the length the handler would have sent. Use the ID only during the callback. See [server limits](./spec.html#serving-loopback-http).
 
 ## Read repeated request headers
 
