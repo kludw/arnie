@@ -120,6 +120,13 @@ test: build/arnie build/independent
 test-middle test-history: export MAKEFLAGS := $(filter-out -j% --jobserver%,$(MAKEFLAGS))
 
 test-recent:
+	sh tests/milestones/0.99.29.sh "$(CURDIR)/build/arnie"
+	sh tests/milestones/0.99.29.sh "$(CURDIR)/build/bootstrap"
+	python3 tests/http_limits.py build/arnie
+	python3 tests/http_limits.py build/bootstrap
+	build/arnie fmt examples/network/body_limits.arn --check
+	build/arnie run examples/network/body_limits.arn | cmp - tests/output/body_limits.txt
+	build/bootstrap run examples/network/body_limits.arn | cmp - tests/output/body_limits.txt
 	sh tests/milestones/0.99.28.sh "$(CURDIR)/build/arnie"
 	sh tests/milestones/0.99.28.sh "$(CURDIR)/build/bootstrap"
 	build/arnie fmt examples/network/http_errors.arn --check
