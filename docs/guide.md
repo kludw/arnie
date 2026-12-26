@@ -177,7 +177,7 @@ Run `build/arnie run examples/functions/multiline.arn` to print 70. Preview the 
 
 ## Rehearse an upgrade and rollback
 
-On Apple silicon running macOS 15 or newer, try the 0.99.26 compiler with this smoke test from examples/distribution/recovery.arn.
+On Apple silicon running macOS 15 or newer, try the 0.99.27 compiler with this smoke test from examples/distribution/recovery.arn.
 
 ```text
 IT'S SHOWTIME
@@ -190,12 +190,12 @@ From the trusted candidate checkout, use a fresh directory for the previous tag.
 make
 build/arnie run examples/distribution/recovery.arn
 previous=$(mktemp -d)
-git archive v0.99.25 | tar -xf - -C "$previous"
+git archive v0.99.26 | tar -xf - -C "$previous"
 python3 tests/recovery.py "$previous"
 python3 tests/candidate.py "$previous/build/arnie" build/arnie
 ```
 
-Expect `Ready`, two passing package rows and nine passing project rows. The package test checks the tar.gz and ZIP checksums and uses a private temporary home for each format. It installs and removes 0.99.26, installs 0.99.25 and checks that an install over the occupied name fails. It then removes 0.99.25, installs 0.99.26, checks that the compiler refuses to overwrite itself and restores 0.99.25. Every installed version builds and runs the same program. The project checks also need loopback sockets. Delete the disposable previous source tree when finished.
+Expect `Ready`, two passing package rows and nine passing project rows. The package test checks the tar.gz and ZIP checksums and uses a private temporary home for each format. It installs and removes 0.99.27, installs 0.99.26 and checks that an install over the occupied name fails. It then removes 0.99.26, installs 0.99.27, checks that the compiler refuses to overwrite itself and restores 0.99.26. Every installed version builds and runs the same program. The project checks also need loopback sockets. Delete the disposable previous source tree when finished.
 
 For an actual [native installation](#install-a-native-package), keep both extracted packages and the original private bin directory. Stop builds first. Run the old manager's `remove` before the new manager's `install`. For rollback, remove the new link with its manager and reinstall with the old manager. If installation failed and the bin entry is absent, reinstall the old package directly. If a receipt check fails, stop and inspect the paths. Verify `arnie --version` and run the smoke test after each switch. This procedure only switches the compiler. Back up project files and data separately.
 
@@ -248,16 +248,16 @@ The program prints 14. A compiler that evaluates strictly left to right would pr
 
 ## Verify a release rebuild
 
-Use the **Source code (tar.gz)** for the exact tag and the matching provenance JSON from the same [release](https://github.com/kamilludw/arnie/releases/tag/v0.99.26). Check that you trust the source and report before running any command. The build executes the supplied Makefile, generators and compilers. A matching report alone cannot establish who produced them.
+Use the **Source code (tar.gz)** for the exact tag and the matching provenance JSON from the same [release](https://github.com/kamilludw/arnie/releases/tag/v0.99.27). Check that you trust the source and report before running any command. The build executes the supplied Makefile, generators and compilers. A matching report alone cannot establish who produced them.
 
-Save the archive as arnie-0.99.26.tar.gz alongside provenance-0.99.26.json in a fresh directory. Use the same Apple Clang, SDK and target as the publisher on macOS ARM64.
+Save the archive as arnie-0.99.27.tar.gz alongside provenance-0.99.27.json in a fresh directory. Use the same Apple Clang, SDK and target as the publisher on macOS ARM64.
 
 ```sh
 mkdir source
-tar -xzf arnie-0.99.26.tar.gz --strip-components=1 -C source
+tar -xzf arnie-0.99.27.tar.gz --strip-components=1 -C source
 cd source
 make
-build/arnie provenance . --verify ../provenance-0.99.26.json
+build/arnie provenance . --verify ../provenance-0.99.27.json
 ```
 
 Success is silent. The command builds again in a fresh directory and checks the exact bytes of both compilers and the generated scanner and driver C. An input mismatch can indicate a different release. An artifact mismatch can also reflect a different linker or SDK. Recompression and the extracted directory name do not matter.
@@ -265,8 +265,8 @@ Success is silent. The command builds again in a fresh directory and checks the 
 To **generate** the release attachment, use the same extraction and make steps in a new directory. Run these commands from source before attaching the JSON separately to the matching release. Keep the original downloaded report separate when reproducing a published build.
 
 ```sh
-build/arnie provenance . > ../provenance-0.99.26.json
-build/arnie provenance . --verify ../provenance-0.99.26.json
+build/arnie provenance . > ../provenance-0.99.27.json
+build/arnie provenance . --verify ../provenance-0.99.27.json
 ```
 
 With 0.97.0 or later, try this from the source root to distinguish malformed input from a mismatch.
@@ -278,7 +278,7 @@ build/arnie provenance . --verify build/invalid-report.json
 
 The verifier rejects the invalid number with status 2 before rebuilding. Replacing `NaN` with `2` gives a valid JSON object with a mismatched schema and status 1.
 
-For a quick syntax check, run `build/arnie run examples/distribution/release_report.arn -- "$(cat ../provenance-0.99.26.json)"`. This example prints AFFIRMATIVE for any valid JSON value. Use `provenance . --verify` to compare the rebuild.
+For a quick syntax check, run `build/arnie run examples/distribution/release_report.arn -- "$(cat ../provenance-0.99.27.json)"`. This example prints AFFIRMATIVE for any valid JSON value. Use `provenance . --verify` to compare the rebuild.
 
 ```text
 IT'S SHOWTIME
@@ -4193,6 +4193,51 @@ IT'S SHOWTIME
 ```
 
 The server allows two active connections, ten accepts and 2,000 milliseconds per exchange. A stop request lets accepted work finish within its original deadline. A queued connection still waiting for accept is outside that guarantee. For longer computations call `ioHttpCancelled(ID)` between units of work. Check its error before using the result and return promptly on a value of one.
+
+## Reuse an HTTP listener
+
+Run `build/arnie run examples/network/listener.arn`. Expect AFFIRMATIVE. The first call waits five milliseconds on an empty queue and returns Timeout. The second call uses the same listener to serve one request. The caller closes the two handles it owns.
+
+```text
+DO IT LEARN IT WELL REPLY(PATH: string, ID: int) bytes
+    STAY HERE CANCELLED, ISSUE = ioHttpCancelled(ID)
+    WHAT IF THIS IS A DREAM ISSUE != NO CHANCE
+        TAKE IT BACK bytes.encode("")
+    WHAT IF THIS IS A DREAM CANCELLED != 0
+        TAKE IT BACK bytes.encode("")
+    TAKE IT BACK bytes.encode(PATH)
+
+DO IT LEARN IT WELL LISTEN() bool
+    STAY HERE SERVER, OPEN = ioTcpListen(0)
+    WHAT IF THIS IS A DREAM OPEN != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    STAY HERE _, IDLE = ioHttpServe(SERVER, 1, 1, 5, REPLY)
+    WHAT IF THIS IS A DREAM IDLE == NO CHANCE
+        TAKE IT BACK NEGATIVE
+    WHAT IF THIS IS A DREAM IDLE != IoError.Timeout
+        TAKE IT BACK NEGATIVE
+    STAY HERE PORT, QUERY = ioTcpPort(SERVER)
+    WHAT IF THIS IS A DREAM QUERY != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    STAY HERE CLIENT, CONNECT = ioTcpConnect(PORT, 2000)
+    WHAT IF THIS IS A DREAM CONNECT != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    STAY HERE GET = bytes.encode("GET /ready HTTP/1.1\r\nHost: localhost\r\n\r\n")
+    STAY HERE SENT, WRITE = ioTcpWrite(CLIENT, GET, 2000)
+    WHAT IF THIS IS A DREAM WRITE != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    WHAT IF THIS IS A DREAM SENT != bytes.length(GET)
+        TAKE IT BACK NEGATIVE
+    STAY HERE N, ERR = ioHttpServe(SERVER, 1, 1, 2000, REPLY)
+    WHAT IF THIS IS A DREAM ERR != NO CHANCE
+        TAKE IT BACK NEGATIVE
+    TAKE IT BACK N == 1 && ioClose(CLIENT) == NO CHANCE && ioClose(SERVER) == NO CHANCE
+
+IT'S SHOWTIME
+    TALK TO THE HAND LISTEN()
+```
+
+A dropped connection or temporary shortage of descriptors can interrupt an accept. The server retries up to three times after delays of 10, 20 and 40 milliseconds. If descriptors run out while a request is active, it also waits for a slot to close. Your handler can still ask for a stop during that wait. Treat Open as an admission failure and check resources before starting another call. An idle budget can expire first. See the [server limits](./spec.html#serving-loopback-http).
 
 ## Echo a POST body
 

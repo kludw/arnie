@@ -379,6 +379,7 @@ DEDENT      = ? pop one indentation level ? ;
    calls. ioClose cancels an unfinished response without new syntax. *)
 
 (* ioHttpTest takes bytes, bool and the server callbackArgument in a guarded two-result call. *)
+(* Listener retries are internal to ioHttpServe and add no source arguments. *)
 (* ioHttpServe, ioHttpStop, ioHttpUnavailable, ioHttpCancelled, ioHttpMethod,
    ioHttpBody, ioHttpHeader, ioHttpHeaderValues, ioHttpStatus and ioHttpAddHeader use direct
    guarded two-result calls. The server callback has type DO IT(string, int) => bytes. *)

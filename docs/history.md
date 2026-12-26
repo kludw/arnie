@@ -6,6 +6,12 @@ section: RELEASES
 
 [Download source releases](https://github.com/kludw/arnie/releases). Arnie is experimental. Minor releases may change syntax before 1.0. Before 1.0, patch releases may include fixes and compatible follow-up features.
 
+## 0.99.27 · Listener error recovery
+
+[Reuse an HTTP listener](./guide.html#reuse-an-http-listener) on the mixed compiler and bootstrap. This changes observable error behavior under the native compatibility proposal. Transient accept errors that previously ended serving with Open can now recover. Interrupts and repeated would-block results now share the same bound. The fourth consecutive failure yields Open. The server delays retries by 10, 20 and 40 milliseconds, respects idle Timeout and waits for an active socket to close under descriptor pressure. Syntax, CLI forms, raw TCP, independent builds and public IR are unchanged.
+
+Run `make`, `sh tests/milestones/0.99.27.sh "$PWD/build/arnie"`, `python3 tests/listener.py build/arnie` and `build/arnie run examples/network/listener.arn`. Repeat with build/bootstrap. See the [measurements](./performance.html#09927-listener-error-recovery).
+
 ## 0.99.26 · Repeated HTTP headers
 
 [Read repeated request headers](./guide.html#read-repeated-request-headers) with ioHttpHeaderValues on the mixed compiler and bootstrap. Each matching field contributes one value in wire order, even when empty. Missing names yield an empty list. Invalid names and inactive IDs yield Argument. The first-value lookup and 8,192-byte request prefix limit are unchanged. No syntax, CLI, independent compiler or public IR changes.
