@@ -4,7 +4,7 @@ typedef struct {
     int fd;
     int64_t end, id;
     size_t used, sent;
-    int responding, stop, status, cancelled;
+    int responding, automatic, stop, status, cancelled;
     size_t headers, length, extra;
     char *target, *fields;
     char response[8064];
@@ -156,8 +156,8 @@ static int serverParse(Exchange *r) {
             if (length++ || !*value) return 0;
             for (; *value; value++) {
                 if (*value < '0' || *value > '9') return 0;
-                r->length = r->length*10+(size_t)(*value-'0');
-                if (r->length > 65536) return 0;
+                // Keep checking syntax after crossing the limit without overflowing.
+                if (r->length <= 65536) r->length = r->length*10+(size_t)(*value-'0');
             }
         }
         line = end+2;
@@ -165,22 +165,32 @@ static int serverParse(Exchange *r) {
     return host && (!r->length || (strcmp(method,"GET") && strcmp(method,"HEAD")));
 }
 
+// Only a live socket can queue an automatic reply. Never copy staged handler fields.
+static int serverError(Exchange *r, const char *status) {
+    if (r->fd < 0 || tcpNow() >= r->end) return -1;
+    r->used = (size_t)snprintf(r->data,sizeof r->data,
+        "HTTP/1.1 %s\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",status);
+    r->responding = r->automatic = 1;
+    return 0;
+}
+
 // Both transports feed newly buffered bytes through the same framing and dispatch.
 static int serverDispatch(Exchange *r, size_t start, HttpHandler handler) {
     if (!r->headers) {
         for (size_t i=start; i<r->used && i<8192; i++) {
             unsigned char c = r->data[i];
-            if (c >= 127 || (c < 32 && c != '\r' && c != '\n' && c != '\t')) return -1;
+            if (c >= 127 || (c < 32 && c != '\r' && c != '\n' && c != '\t')) return serverError(r,"400 Bad Request");
             if (i >= 3 && !memcmp(r->data+i-3,"\r\n\r\n",4)) {
                 r->headers = i+1;
                 r->data[r->headers-1] = 0;
-                if (!serverParse(r)) return -1;
+                if (!serverParse(r)) return serverError(r,"400 Bad Request");
                 break;
             }
         }
-        if (!r->headers) return r->used >= 8192 ? -1 : 0;
+        if (!r->headers) return r->used >= 8192 ? serverError(r,"400 Bad Request") : 0;
     }
-    if (r->used > r->headers+r->length) return -1;
+    if (r->length > 65536) return serverError(r,"413 Content Too Large");
+    if (r->used > r->headers+r->length) return serverError(r,"400 Bad Request");
     if (r->used < r->headers+r->length) return 0;
     int head = !strcmp(r->data,"HEAD");
     Part target = text_part(r->target);
@@ -189,8 +199,11 @@ static int serverDispatch(Exchange *r, size_t start, HttpHandler handler) {
     String *body = httpHandle(handler,path,r->id);
     currentRequest = NULL;
     arc(path,0);
-    if (!body) return -1;
-    if (body->length > 65536 || (r->fd >= 0 && tcpNow() >= r->end)) {
+    if (!body || body->length > 65536) {
+        if (body) arc(body,0);
+        return serverError(r,"500 Internal Server Error");
+    }
+    if (r->fd >= 0 && tcpNow() >= r->end) {
         arc(body,0);
         return -1;
     }
@@ -291,7 +304,7 @@ static IoHandle ioHttpServe(int64_t id, int64_t capacity, int64_t limit, int64_t
 #endif
             if (r->stop) stop = 1;
             if (status) {
-                if (status > 0) ++result.r0;
+                if (status > 0 && !r->automatic) ++result.r0;
                 close(r->fd);
                 r->fd = -1;
                 waitForClose = 0;
