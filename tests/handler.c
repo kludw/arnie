@@ -32,7 +32,11 @@ static String *reply(String *path, int64_t id) {
         assert(!ioHttpUnavailable(id).r1.present);
         return &bad;
     }
-    if (!strcmp(path->bytes,"/large")) {
+    if (!strcmp(path->bytes,"/large") || !strcmp(path->bytes,"/failed")) {
+        String key = LITERAL("X-Private"), value = LITERAL("private");
+        assert(!ioHttpStatus(id,201).r1.present);
+        assert(!ioHttpAddHeader(id,&key,&value).r1.present);
+        if (!strcmp(path->bytes,"/failed")) return NULL;
         static char data[65537];
         static String large = {.bytes=data,.length=sizeof data};
         return &large;
@@ -53,7 +57,7 @@ static String *reply(String *path, int64_t id) {
 static HttpHandler handler = {.plain=reply};
 static int64_t listener, port;
 
-static void check(String request, int cancel, String expected, int network) {
+static void exchange(String request, int cancel, String expected, int network, int completed) {
     if (!network) {
         IoResult result = ioHttpTest(&request,cancel,handler);
         assert(result.r1.present == !expected.length);
@@ -70,7 +74,7 @@ static void check(String request, int cancel, String expected, int network) {
         halfClosed = cancel;
         IoHandle done = ioHttpServe(listener,1,1,2000,handler);
         halfClosed = 0;
-        assert(!done.r1.present && done.r0 == !!expected.length);
+        assert(!done.r1.present && done.r0 == completed);
         size_t offset = 0;
         for (;;) {
             IoResult chunk = ioTcpRead(client.r0,65536,2000);
@@ -84,6 +88,10 @@ static void check(String request, int cancel, String expected, int network) {
         assert(offset == expected.length && !ioClose(client.r0).present);
     }
     assert(ioHttpStop(previous).r1.present);
+}
+
+static void check(String request, int cancel, String expected, int network) {
+    exchange(request,cancel,expected,network,!!expected.length);
 }
 
 #define GET(path) LITERAL("GET /" path " HTTP/1.1\r\nHost: a\r\n\r\n")
@@ -104,7 +112,10 @@ int main(int argc, char **argv) {
         check(GET("nested"),0,LITERAL("HTTP/1.1 204 \r\nConnection: close\r\n\r\n"),net);
         check(LITERAL("HEAD /bad HTTP/1.1\r\nHost: a\r\n\r\n"),0,
               LITERAL("HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 3\r\n\r\n"),net);
-        check(GET("large"),0,LITERAL(""),net);
+        String failure = LITERAL("HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        exchange(GET("large"),0,net ? failure : LITERAL(""),net,0);
+        exchange(GET("failed"),0,net ? failure : LITERAL(""),net,0);
+        exchange(LITERAL("HEAD /large HTTP/1.1\r\nHost: a\r\n\r\n"),0,net ? failure : LITERAL(""),net,0);
         check(GET("empty"),1,LITERAL(OK "4\r\n\r\ngone"),net);
         check(GET("empty"),0,LITERAL(OK "0\r\n\r\n"),net);
     }

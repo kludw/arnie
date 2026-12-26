@@ -89,10 +89,16 @@ limit = bytes(range(256)) * 256
 post = b"POST / HTTP/1.1\r\nHost: a\r\nX-Tag:  test \t\r\n"
 length = b"Content-Length: "
 full = post + length + b"65536\r\n\r\n"
-cases = [(post + h + b"\r\n\r\n", None) for h in (
+bad = b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+large = b"HTTP/1.1 413 Content Too Large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+cases = [(post + h + b"\r\n\r\n", bad) for h in (
     length + b"0\r\ncontent-length: 0", length + b"0\r\nTransfer-Encoding: chunked",
-    length + b"65537", length + b"18446744073709551616", b"X-A: bad\nname",
-    b"Bad Name: x", b"Host: b")]
+    b"X-A: bad\nname", b"Bad Name: x", b"Host: b", b"X-Key: private\x00data",
+    b"X-Key: \x01", b"X-Key: \x7f", b"X-Key: \xff", length + b"65537!",
+    length + b"65537\r\nContent-Length: 0", length + b"65537\r\nTransfer-Encoding: chunked")]
+cases += [(post + length + n + b"\r\n\r\n", large)
+          for n in (b"65537", b"18446744073709551616", b"9" * 8000)]
+cases += [(post.ljust(8192, b"x"), bad)]
 cases += [(post.replace(b"POST", method) + length + b"65536\r\n\r\n" + limit, limit)
           for method in (b"PUT", b"DELETE", b"PATCH", b"OPTIONS")]
 prefix = post + b"x-tag:\r\nOther: ignored\r\nX-TAG: \t\r\nX-Tag: a, b \t\r\nX-Pad: "
@@ -124,6 +130,9 @@ def exercise(work, measure=False, skip=0):
                     reply = stream.read()
             if body is None:
                 assert not reply, reply[:250]
+                continue
+            if body in (bad, large):
+                assert reply == body, reply[:250]
                 continue
             method = request.split(b" ", 1)[0]
             expected += b"/\nid\nX-TaG\n"

@@ -98,7 +98,8 @@ IT'S SHOWTIME
                     if b"/ok" in payload:
                         assert response.endswith(b"\r\n\r\n/ok"), response
                     else:
-                        assert not response, response
+                        assert response == (b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\n"
+                                            b"Content-Length: 0\r\n\r\n"), response
             assert slow.recv(1) == b""
         out, _ = p.communicate(timeout=4)
         assert p.returncode == 0 and out == b"2\n3\n800\n1\n", out
