@@ -30,6 +30,25 @@ For the 0.24.0 transition the candidate uses uppercase local names. The 0.23.15 
 
 The harness warms up once and alternates execution order over nine timed samples. A time increase must exceed all three thresholds to trigger a review warning: 15% of baseline, 1 ms, and four times the sum of both MADs. These thresholds are initial engineering choices. Investigate the raw data on an idle machine, repeating the paired benchmark three times before accepting a regression. Timing warnings are advisory on the Mac. An unexpected result, process failure, timeout, unstable C output or missing report blocks publication. Nine samples do not support a tail-latency claim.
 
+## 0.99.28 HTTP error responses
+
+Both v0.99.27 drivers closed a request missing Host without a response, then sent the exact 200 for the next request and counted one. At 4f565c3 the regression recorded that failure. Run `sh tests/milestones/0.99.28.sh "$PWD/build/arnie"` and the Python 3 tests http_requests.py, http_server.py, handler.py and listener.py under tests/ with build/arnie. Check formatting and output for examples/network/http_errors.arn. Repeat with build/bootstrap. These took 8.85 s together with the implementation in 2d0f979. Tests cover exact automatic replies, malformed header bytes, long decimal lengths, an early disconnect, the 65,536-byte body boundary, discarded private fields, recorder errors and subsequent successful requests.
+
+For a separate check at 8a2d8e1, compile each driver's emitted C with -O2, ASan, UBSan and ARNIE_ARC_STATS. Serve six clients in one slot with a three-second budget. Cap each server send at three bytes and fail calls two through four with EPIPE, EAGAIN and EINTR respectively. Submit two requests missing Host, a POST declaring 65,537 bytes with 8,000 leading zeros, then a POST with 65,536 bytes. For the latter, stage a private header and append one byte to the returned body. Disconnect during a short upload and finish with a valid GET. Both runs together including compilation took 0.55 s. Each produced only the first three bytes before the broken write, then exact 400, 413 and 500 replies, and finally a 200. Each counted one response, with six ARC allocations and zero live bytes.
+
+On Darwin arm64 with Apple Clang 21, extract `git archive v0.99.27` under build/base and run `make verify` there (271.51 s). At 8a2d8e1, `make sanitize` passed in 419.09 s, the following `make verify` in 353.19 s and `python3 tools/release.py --gate` in 6.47 s. Both candidate suites matched 274 programs and 19 rejections across profiles, one program more than the tag. All three full suites passed 77 unit tests and printed the same three probe.c warnings about redefining memcpy. These are single time.monotonic measurements under `caffeinate -i` on a shared machine.
+
+At 8a2d8e1, `make bench BASELINE="$PWD/build/base/build/arnie"` took 2.15 s. Nine alternating pairs in build/performance.json gave these medians and median absolute deviations in milliseconds.
+
+| Workload | 0.99.27 | 0.99.28 |
+|---|---:|---:|
+| Check 4,000 bindings | 4.0228 ± 0.1092 | 4.0710 ± 0.0725 |
+| Format 4,000 bindings | 10.7696 ± 0.1007 | 10.8109 ± 0.2551 |
+| Native build | 34.3942 ± 0.1273 | 34.2014 ± 0.0873 |
+| Run recurrence | 9.5480 ± 0.1328 | 9.6019 ± 0.1420 |
+
+Both outputs validated. Both compilers occupied 1,910,408 bytes and emitted 10,019 C bytes and 33,432 native bytes. The last check doubling ratios were 1.431 and 1.454. The report contained no timing warnings. The slowest recurrence samples were 20.5115 and 14.4243 ms. These workloads omit HTTP and cannot measure error response latency.
+
 ## 0.99.27 Listener error recovery
 
 On v0.99.26 both native drivers passed the unmodified accept control and returned Open on one injected ECONNABORTED. A real EMFILE with a pending response also stopped admission. Darwin reset the client whose accept failed, so the pressure test queues a successor before filling a child process’s 32 descriptors. The original milestone script is unchanged from bc5cb78.
