@@ -30,6 +30,27 @@ For the 0.24.0 transition the candidate uses uppercase local names. The 0.23.15 
 
 The harness warms up once and alternates execution order over nine timed samples. A time increase must exceed all three thresholds to trigger a review warning: 15% of baseline, 1 ms, and four times the sum of both MADs. These thresholds are initial engineering choices. Investigate the raw data on an idle machine, repeating the paired benchmark three times before accepting a regression. Timing warnings are advisory on the Mac. An unexpected result, process failure, timeout, unstable C output or missing report blocks publication. Nine samples do not support a tail-latency claim.
 
+## 0.99.27 Listener error recovery
+
+On v0.99.26 both native drivers passed the unmodified accept control and returned Open on one injected ECONNABORTED. A real EMFILE with a pending response also stopped admission. Darwin reset the client whose accept failed, so the pressure test queues a successor before filling a child process’s 32 descriptors. The original milestone script is unchanged from bc5cb78.
+
+At e9e9a3e run `sh tests/milestones/0.99.27.sh "$PWD/build/arnie"`, then tests/listener.py, tests/http_server.py and tests/http_requests.py with Python 3 and build/arnie. Check formatting and output for examples/network/listener.arn. Repeat with build/bootstrap. Both sets took 7.85 s together. The immediate and delayed pressure cases each completed two responses in three accept attempts. Four consecutive transient failures ended admission after at least 70 ms with a one-second budget. A one-millisecond idle budget expired before the first retry. The probe also checked stop during a wait, descriptor closure, listener ownership and a fresh retry allowance after a successful accept.
+
+For a separate review at 060074f, compile each driver’s emitted listener example with main renamed, -O2, ASan and UBSan. Queue two clients. Inject ENFILE, EMFILE or EBADF on the second accept. Delay the first request 150 ms with a 500 ms budget, then repeat with a silent first client and a 100 ms budget. Both pressure cases served the second client after the first socket closed. EBADF ended admission while preserving the active slot until completion or expiry. All twelve cases took 2.26 s including compilation and used 5–9 poll calls per case.
+
+On Darwin arm64 with Apple Clang 21, extract `git archive v0.99.26` under build/base and run `make verify` there (330.23 s). At 060074f, `make sanitize` passed in 348.10 s, the subsequent `make verify` in 283.65 s and `python3 tools/release.py --gate` in 6.22 s. Both candidate suites matched 273 programs and 19 rejections across profiles, one program more than the tag. All three full suites passed 77 unit tests and printed the same three probe.c warnings about redefining memcpy. These are single time.monotonic measurements under `caffeinate -i` on a shared machine.
+
+At 060074f, `make bench BASELINE="$PWD/build/base/build/arnie"` took 2.09 s. Nine alternating pairs in build/performance.json gave these medians and median absolute deviations in milliseconds.
+
+| Workload | 0.99.26 | 0.99.27 |
+|---|---:|---:|
+| Check 4,000 bindings | 4.1273 ± 0.0723 | 4.1913 ± 0.0960 |
+| Format 4,000 bindings | 11.2352 ± 0.2601 | 11.2810 ± 0.2524 |
+| Native build | 35.2904 ± 0.2701 | 35.2495 ± 0.1512 |
+| Run recurrence | 10.0029 ± 0.2853 | 10.0060 ± 0.1606 |
+
+Both outputs validated. Both emitted 10,019 C bytes and 33,432 native bytes. Each compiler occupied 1,910,408 bytes. The final check doubling ratios were 1.501 and 1.545. The report contained no timing warnings. These workloads omit network traffic and cannot measure recovery latency.
+
 ## 0.99.26 Repeated HTTP headers
 
 Both v0.99.25 drivers rejected ioHttpHeaderValues at 2:27 with E004. At a13f84c run `sh tests/milestones/0.99.26.sh "$PWD/build/arnie"`, check formatting and output for examples/network/header_values.arn and run tests/http_requests.py and tests/handler.py with Python 3 and build/arnie. Repeat with build/bootstrap. Together these checks took 2.76 s. The loopback test checked evaluation order, guarded errors, first-value lookup, repeated empty fields and a comma inside one value at the 8,192-byte request prefix limit.
