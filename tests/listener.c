@@ -9,7 +9,7 @@
 #include <sys/wait.h>
 #include <time.h>
 
-static int failed, fault, remaining, attempts, polls, accepted, clients[2], sockets[2];
+static int failed, fault, remaining, attempts, polls, accepted, clients[3], sockets[2];
 static int reset, pressure, held[32], count, stopping, calls;
 static const char request[] = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
 
@@ -74,7 +74,8 @@ static void run(int error, int failures, int expected, int ms, OptIoError issue)
     IoHandle port = ioTcpPort(s.r0);
     assert(!port.r1.present);
     int limit = reset || pressure || stopping ? 2 : 1;
-    for (int i=0; i<limit; i++) {
+    // Darwin may reset the connection that triggered EMFILE. Queue a successor too.
+    for (int i=0; i<limit+(pressure != 0); i++) {
         IoHandle c = ioTcpConnect(port.r0,1000);
         assert(!c.r1.present);
         clients[i] = tcpFd(c.r0,0);
