@@ -6,6 +6,8 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <sys/wait.h>
+#include <time.h>
 
 static int failed, fault, remaining, attempts, polls, accepted, clients[2], sockets[2];
 static int reset, pressure, held[32], count, stopping, calls;
@@ -76,7 +78,18 @@ static void run(int error, int failures, int expected, int ms, OptIoError issue)
         IoHandle c = ioTcpConnect(port.r0,1000);
         assert(!c.r1.present);
         clients[i] = tcpFd(c.r0,0);
-        if (!stopping || i) submit(clients[i]);
+        if ((!stopping && pressure != 2) || i) submit(clients[i]);
+    }
+    pid_t writer = 0;
+    if (pressure == 2) {
+        writer = fork();
+        assert(writer >= 0);
+        if (!writer) {
+            struct timespec delay = {0,120000000};
+            assert(!nanosleep(&delay,NULL));
+            submit(clients[0]);
+            _exit(0);
+        }
     }
     int64_t start = tcpNow();
     IoHandle done = ioHttpServe(s.r0,2,limit,ms,(HttpHandler){.plain=reply});
@@ -91,6 +104,11 @@ static void run(int error, int failures, int expected, int ms, OptIoError issue)
     assert(done.r0 == accepted && calls == accepted);
     if (expected == 4 && attempts == 4) assert(elapsed >= 70000000);
     if (pressure && attempts == expected) assert(accepted == 2 && elapsed >= 10000000);
+    if (writer) {
+        int status;
+        assert(waitpid(writer,&status,0) == writer && WIFEXITED(status) && !WEXITSTATUS(status));
+        assert(elapsed >= 100000000);
+    }
     if (stopping) assert(accepted == 1);
     for (int i=0; i<accepted; i++)
         assert(fcntl(sockets[i],F_GETFD) == -1 && errno == EBADF);
@@ -107,6 +125,8 @@ int main(void) {
     assert(!setrlimit(RLIMIT_NOFILE,&files));
     run(0,0,1,1000,(OptIoError){0});
     pressure = 1;
+    run(0,0,3,1000,(OptIoError){0});
+    pressure = 2;
     run(0,0,3,1000,(OptIoError){0});
     pressure = 0;
     stopping = 1;
